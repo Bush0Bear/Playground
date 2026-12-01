@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Void</title>
+<style>
+  :root {
+    --ink: #1d1d1f; --muted: #8a8a8e; --line: #dedee3; --paper: #ffffff;
+    --panel: rgba(255,255,255,.94);
+    --thought: #9a9aa0; --memory: #4a7bd0; --motivation: #d08a1e; --action: #2f9a5b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  button { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: 999px;
+    padding: 7px 14px; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.danger { color: #b3261e; }
+
+  #viewport { position: fixed; inset: 0; touch-action: none; cursor: grab; background: #fff; }
+  #viewport.panning { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #shapes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+
+  .node { position: absolute; transform: translate(-50%, -50%); max-width: 220px; width: max-content;
+    padding: 8px 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.05); cursor: pointer; user-select: none; -webkit-user-select: none;
+    white-space: pre-wrap; overflow-wrap: anywhere; transition: opacity .8s, box-shadow .15s; }
+  .node .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px;
+    vertical-align: 1px; background: var(--thought); }
+  .node[data-kind=memory] .dot { background: var(--memory); }
+  .node[data-kind=motivation] .dot { background: var(--motivation); }
+  .node[data-kind=action] .dot { background: var(--action); }
+  .node.selected { box-shadow: 0 0 0 2px var(--ink); }
+  .node.anchor { max-width: 340px; padding: 14px 22px; font-size: 17px; font-weight: 600; text-align: center;
+    border: 1.5px solid var(--ink); border-radius: 999px; cursor: default; }
+  .node.anchor.selected { box-shadow: 0 0 0 4px rgba(29,29,31,.12); }
+  .linking .node:not(.anchor):not(.selected) { box-shadow: 0 0 0 2px rgba(29,29,31,.18); }
+
+  .room-label { position: absolute; transform: translate(-50%, -100%); font-size: 11px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--muted); cursor: pointer; white-space: nowrap; padding: 6px 8px;
+    user-select: none; -webkit-user-select: none; }
+  .room-label:hover { color: var(--ink); }
+
+  .ui { position: fixed; z-index: 5; }
+  #toolbar { top: max(12px, env(safe-area-inset-top)); right: 16px; display: flex; gap: 6px; flex-wrap: wrap;
+    justify-content: flex-end; }
+  @media (max-width: 480px) { #toolbar button { padding: 6px 11px; font-size: 13px; } }
+  #status { left: 16px; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); color: var(--muted);
+    font-size: 13px; pointer-events: none; text-align: center; }
+  #banner { top: max(12px, env(safe-area-inset-top)); left: 16px; padding: 7px 14px; border-radius: 999px;
+    background: var(--ink); color: #fff; font-size: 13px; display: none; }
+  #panel { left: 50%; transform: translateX(-50%); bottom: max(44px, calc(env(safe-area-inset-bottom) + 34px));
+    width: min(520px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line);
+    border-radius: 18px; padding: 12px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.08); display: none;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #panel .meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  #panel .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .chip { padding: 5px 11px; font-size: 13px; }
+  .chip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .modal { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.6); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); padding: 16px; }
+  .modal.open { display: flex; }
+  .card { width: min(460px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 20px;
+    padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.1); }
+  .card h2 { margin: 0 0 4px; font-size: 17px; }
+  .card p { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+  .card textarea { width: 100%; min-height: 84px; resize: vertical; font: inherit; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 12px; outline: none; }
+  .card textarea:focus { border-color: var(--ink); }
+  .card .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .card .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+  #intro { position: fixed; inset: 0; z-index: 8; display: none; align-items: center; justify-content: center;
+    padding: 16px; background: #fff; }
+  #intro.open { display: flex; }
+  #intro .inner { width: min(520px, 100%); text-align: center; }
+  #intro h1 { font-size: 22px; font-weight: 600; margin: 0 0 8px; }
+  #intro p { color: var(--muted); margin: 0 0 20px; }
+  #intro textarea { width: 100%; min-height: 90px; font: 17px/1.4 inherit; font-family: inherit; text-align: center;
+    padding: 14px; border: 1px solid var(--line); border-radius: 16px; outline: none; resize: none; }
+  #intro textarea:focus { border-color: var(--ink); }
+  #intro .actions { margin-top: 14px; display: flex; gap: 8px; justify-content: center; }
+
+  #help ol { padding-left: 20px; margin: 0; color: var(--ink); font-size: 14px; }
+  #help li { margin-bottom: 8px; }
+  #help li b { font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div id="viewport"><div id="world"><svg id="shapes"></svg></div></div>
+
+<div id="banner" class="ui">Tap another thought to link or unlink · Esc to cancel</div>
+<div id="toolbar" class="ui">
+  <button id="btn-add" title="Place a thought at the centre of the view">+ Thought</button>
+  <button id="btn-center" title="Return to the orienting phrase">Centre</button>
+  <button id="btn-export" title="Download everything as JSON">Export</button>
+  <button id="btn-import" title="Load a JSON export">Import</button>
+  <button id="btn-help" title="The rules">?</button>
+  <input id="file" type="file" accept="application/json,.json" hidden>
+</div>
+<div id="status" class="ui"></div>
+
+<div id="panel" class="ui">
+  <div class="meta" id="panel-meta"></div>
+  <div class="row" id="panel-kinds"></div>
+  <div class="row" style="margin-top:8px">
+    <button id="p-link">Link</button>
+    <button id="p-edit">Edit</button>
+    <button id="p-remove" class="danger">Remove</button>
+    <span style="flex:1"></span>
+    <button id="p-close">Done</button>
+  </div>
+</div>
+
+<div id="composer" class="modal">
+  <div class="card">
+    <h2 id="c-title"></h2>
+    <p id="c-hint"></p>
+    <textarea id="c-text"></textarea>
+    <div class="row" id="c-kinds"></div>
+    <div class="actions"><button id="c-cancel">Cancel</button><button id="c-ok" class="primary">Place</button></div>
+  </div>
+</div>
+
+<div id="help" class="modal">
+  <div class="card">
+    <h2>The five rules</h2>
+    <p>A room holds what you think. The light shows how you think.</p>
+    <ol>
+      <li><b>The phrase is fixed.</b> Everything is placed relative to it. Closer means closer to what you want; you choose where.</li>
+      <li><b>Place a thought</b> by double-tapping anywhere. Mark it as a thought, memory, motivation, or action (something you did).</li>
+      <li><b>Link thoughts.</b> Three or more connected thoughts become a room. Tap its label to name it.</li>
+      <li><b>The light responds.</b> A word running through three or more separate thoughts tints the void.</li>
+      <li><b>Nothing is forgotten.</b> Untouched for 14 days, things fade, but stay. Touch them to bring them back.</li>
+    </ol>
+    <p style="margin-top:14px">Drag to move around · scroll or pinch to zoom · everything is saved in this browser only, so export to keep a copy.</p>
+    <div class="actions"><button id="h-close" class="primary">Back to the void</button></div>
+  </div>
+</div>
+
+<div id="intro">
+  <div class="inner">
+    <h1>Start with what you're oriented toward.</h1>
+    <p>One phrase. It becomes the fixed point the rest of the void arranges itself around.</p>
+    <textarea id="i-text" placeholder="I want to…"></textarea>
+    <div class="actions"><button id="i-ok" class="primary">Place it</button></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const KEY = 'void.v1';
+  const DAY = 864e5;
+  const FADE_AFTER = 14, FADE_SPAN = 30, FADE_FLOOR = 0.22;
+  const KINDS = ['thought', 'memory', 'motivation', 'action'];
+  const KIND_COLOR = { thought: 'var(--thought)', memory: 'var(--memory)', motivation: 'var(--motivation)', action: 'var(--action)' };
+  // ?ahead=N pretends N days have passed (for testing the fade rule)
+  const AHEAD = Number(new URLSearchParams(location.search).get('ahead')) || 0;
+  const now = () => Date.now() + AHEAD * DAY;
+
+  const $ = id => document.getElementById(id);
+  const vp = $('viewport'), world = $('world'), shapes = $('shapes');
+
+  // ---------- state ----------
+  const blank = () => ({ version: 1, anchor: null, nodes: [], links: [], roomNames: {} });
+  function valid(d) { return d && d.version === 1 && Array.isArray(d.nodes) && Array.isArray(d.links); }
+  function load() {
+    try { const raw = localStorage.getItem(KEY); if (raw) { const d = JSON.parse(raw); if (valid(d)) return d; } } catch (e) {}
+    return blank();
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  let S = load();
+  if (!S.roomNames) S.roomNames = {};
+
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const byId = id => id === 'anchor' ? S.anchor : S.nodes.find(n => n.id === id);
+  const all = () => S.anchor ? [S.anchor, ...S.nodes] : [...S.nodes];
+  const touch = n => { if (n) n.visited = now(); };
+
+  let view = { x: innerWidth / 2, y: innerHeight / 2, k: 1 };
+  let selected = null, linking = false;
+
+  // ---------- derived: rooms ----------
+  function rooms() {
+    const adj = new Map(S.nodes.map(n => [n.id, []]));
+    for (const [a, b] of S.links) if (adj.has(a) && adj.has(b)) { adj.get(a).push(b); adj.get(b).push(a); }
+    const seen = new Set(), out = [];
+    for (const n of S.nodes) {
+      if (seen.has(n.id)) continue;
+      const comp = [], stack = [n.id]; seen.add(n.id);
+      while (stack.length) { const id = stack.pop(); comp.push(id); for (const m of adj.get(id)) if (!seen.has(m)) { seen.add(m); stack.push(m); } }
+      if (comp.length >= 3) {
+        const members = comp.map(byId).sort((a, b) => a.created - b.created);
+        out.push({ seed: members[0].id, members });
+      }
+    }
+    return out;
+  }
+  function roomName(room) {
+    // a room keeps its name as long as any named member is still in it
+    for (const m of room.members) if (S.roomNames[m.id]) return S.roomNames[m.id];
+    return '';
+  }
+  function hull(pts) {
+    const p = pts.map(n => [n.x, n.y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (p.length < 3) return p;
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (const q of [...p].reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+
+  // ---------- derived: theme (how you think) ----------
+  const STOP = new Set(('this that with have from they them their there what when where which while would could should about into your ' +
+    'just than then been were will more some very really like want need feel think know make going also only over even much because being ' +
+    'myself around those these other things thing time doing does done didnt dont cant wont still always never every something someone ' +
+    'maybe right good getting gets lots little each here after before again most many same such own sure isnt im ive youre').split(' '));
+  function stem(w) {
+    if (w.length > 5 && w.endsWith('ing')) w = w.slice(0, -3);
+    else if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+    return w;
+  }
+  function theme() {
+    const counts = new Map(), example = new Map();
+    for (const n of S.nodes) {
+      const seen = new Set();
+      for (const m of n.text.toLowerCase().matchAll(/[a-z][a-z']+/g)) {
+        const raw = m[0].replace(/'s$/, '').replace(/'/g, '');
+        if (raw.length < 4 || STOP.has(raw)) continue;
+        const w = stem(raw);
+        if (!seen.has(w)) { seen.add(w); counts.set(w, (counts.get(w) || 0) + 1); if (!example.has(w)) example.set(w, raw); }
+      }
+    }
+    let best = null;
+    for (const [w, c] of counts) if (c >= 3 && (!best || c > best.c)) best = { w, c };
+    if (!best) return null;
+    let h = 0; for (const ch of best.w) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return { word: example.get(best.w), count: best.c, total: S.nodes.length, hue: h % 360, strength: Math.min(1, best.c / Math.max(4, S.nodes.length)) };
+  }
+
+  function fade(n) {
+    if (n.id === 'anchor') return 1;
+    const days = (now() - (n.visited || n.created)) / DAY;
+    if (days <= FADE_AFTER) return 1;
+    return Math.max(FADE_FLOOR, 1 - (days - FADE_AFTER) / FADE_SPAN * (1 - FADE_FLOOR));
+  }
+
+  // ---------- render ----------
+  const els = new Map();
+  function applyView() {
+    world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    paintLight();
+  }
+  let currentTheme = null;
+  function paintLight() {
+    const t = currentTheme;
+    if (!t || !S.anchor) { vp.style.background = '#fff'; return; }
+    const ax = view.x, ay = view.y; // anchor is at world origin
+    const a = 0.10 + 0.32 * t.strength;
+    vp.style.background = `radial-gradient(circle at ${ax}px ${ay}px, hsla(${t.hue},75%,78%,${a}) 0, hsla(${t.hue},70%,88%,${a * 0.55}) 35vmax, #fff 95vmax)`;
+  }
+
+  function render() {
+    const nodes = all();
+    const live = new Set(nodes.map(n => n.id));
+    for (const [id, el] of els) if (!live.has(id)) { el.remove(); els.delete(id); }
+    for (const n of nodes) {
+      let el = els.get(n.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'node' + (n.id === 'anchor' ? ' anchor' : '');
+        el.dataset.id = n.id;
+        world.appendChild(el);
+        els.set(n.id, el);
+      }
+      el.dataset.kind = n.kind || 'thought';
+      el.innerHTML = '';
+      if (n.id !== 'anchor') { const d = document.createElement('span'); d.className = 'dot'; el.appendChild(d); }
+      el.appendChild(document.createTextNode(n.text));
+      el.classList.toggle('selected', selected === n.id);
+      el.style.opacity = fade(n);
+    }
+    renderPositions();
+    vp.classList.toggle('linking', linking);
+    $('banner').style.display = linking ? 'block' : 'none';
+    currentTheme = theme();
+    applyView();
+    renderStatus();
+    renderPanel();
+  }
+
+  function renderPositions() {
+    for (const n of all()) { const el = els.get(n.id); if (el) { el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; } }
+    // rooms (soft padded hulls) + links
+    const parts = [];
+    const rs = rooms();
+    world.querySelectorAll('.room-label').forEach(e => e.remove());
+    for (const r of rs) {
+      const h = hull(r.members);
+      const d = 'M' + h.map(p => p.join(',')).join('L') + 'Z';
+      parts.push(`<path d="${d}" fill="rgba(29,29,31,.035)" stroke="rgba(29,29,31,.035)" stroke-width="150" stroke-linejoin="round"/>`);
+      const cx = r.members.reduce((s, m) => s + m.x, 0) / r.members.length;
+      const top = Math.min(...r.members.map(m => m.y));
+      const lab = document.createElement('div');
+      lab.className = 'room-label';
+      lab.dataset.seed = r.seed;
+      lab.textContent = roomName(r) || 'unnamed room';
+      lab.style.left = cx + 'px'; lab.style.top = (top - 60) + 'px';
+      world.appendChild(lab);
+    }
+    for (const [a, b] of S.links) {
+      const A = byId(a), B = byId(b); if (!A || !B) continue;
+      const o = Math.min(fade(A), fade(B));
+      parts.push(`<line x1="${A.x}" y1="${A.y}" x2="${B.x}" y2="${B.y}" stroke="#1d1d1f" stroke-opacity="${0.35 * o}" stroke-width="1.2"/>`);
+    }
+    shapes.innerHTML = parts.join('');
+  }
+
+  function renderStatus() {
+    const st = $('status');
+    if (!S.anchor) { st.textContent = ''; return; }
+    const n = S.nodes.length;
+    const fading = S.nodes.filter(x => fade(x) < 1).length;
+    let line;
+    if (n === 0) line = 'Double-tap anywhere to place a thought. Closer to the phrase means closer to what you want.';
+    else if (currentTheme) line = `The light leans toward “${currentTheme.word}”. It runs through ${currentTheme.count} of ${n} thoughts.`;
+    else if (n < 3) line = 'Place a few more. The light starts responding once something keeps coming back.';
+    else line = 'The light is neutral. Nothing has come back three times yet.';
+    if (fading) line += ` · ${fading} fading`;
+    st.textContent = line;
+  }
+
+  function ago(t) {
+    const d = Math.floor((now() - t) / DAY);
+    return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+  }
+  function kindChips(container, current, onPick) {
+    container.innerHTML = '';
+    for (const k of KINDS) {
+      const b = document.createElement('button');
+      b.className = 'chip' + (k === current ? ' on' : '');
+      b.innerHTML = `<span class="dot" style="background:${KIND_COLOR[k]}"></span>${k}`;
+      b.onclick = () => onPick(k);
+      container.appendChild(b);
+    }
+  }
+  function renderPanel() {
+    const p = $('panel');
+    const n = selected && byId(selected);
+    if (!n) { p.style.display = 'none'; return; }
+    p.style.display = 'block';
+    const isAnchor = n.id === 'anchor';
+    const links = S.links.filter(l => l.includes(n.id)).length;
+    $('panel-meta').textContent = isAnchor
+      ? `Orienting phrase · placed ${ago(n.created)}`
+      : `Placed ${ago(n.created)} · last touched ${ago(n.visited || n.created)} · ${links} link${links === 1 ? '' : 's'}`;
+    const kinds = $('panel-kinds');
+    if (isAnchor) kinds.innerHTML = '';
+    else kindChips(kinds, n.kind, k => { n.kind = k; touch(n); save(); render(); });
+    $('p-link').style.display = isAnchor ? 'none' : '';
+    $('p-remove').style.display = isAnchor ? 'none' : '';
+    $('p-link').textContent = linking ? 'Cancel link' : 'Link';
+  }
+
+  // ---------- actions ----------
+  function select(id) { selected = id; linking = false; if (id) touch(byId(id)); save(); render(); }
+  function toggleLink(a, b) {
+    const i = S.links.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a));
+    if (i >= 0) S.links.splice(i, 1); else S.links.push([a, b]);
+    touch(byId(a)); touch(byId(b));
+  }
+  function addNode(x, y, text, kind) {
+    const t = now();
+    const n = { id: uid(), text, kind, x: Math.round(x), y: Math.round(y), created: t, visited: t };
+    S.nodes.push(n); save(); select(n.id);
+  }
+  function removeNode(id) {
+    const n = byId(id); if (!n) return;
+    if (!confirm(`Remove “${n.text.slice(0, 60)}” for good?`)) return;
+    S.nodes = S.nodes.filter(x => x.id !== id);
+    S.links = S.links.filter(l => !l.includes(id));
+    delete S.roomNames[id];
+    selected = null; linking = false; save(); render();
+  }
+  const screenToWorld = (sx, sy) => ({ x: (sx - view.x) / view.k, y: (sy - view.y) / view.k });
+
+  // ---------- composer ----------
+  let composerSubmit = null, composerKind = 'thought';
+  function openComposer({ title, hint = '', value = '', kinds = false, kind = 'thought', ok = 'Place', onSubmit }) {
+    $('c-title').textContent = title; $('c-hint').textContent = hint; $('c-ok').textContent = ok;
+    $('c-text').value = value; composerKind = kind; composerSubmit = onSubmit;
+    const ck = $('c-kinds');
+    const draw = () => kindChips(ck, composerKind, k => { composerKind = k; draw(); });
+    if (kinds) draw(); else ck.innerHTML = '';
+    $('composer').classList.add('open');
+    setTimeout(() => $('c-text').focus(), 30);
+  }
+  function closeComposer() { $('composer').classList.remove('open'); composerSubmit = null; }
+  $('c-cancel').onclick = closeComposer;
+  $('c-ok').onclick = () => {
+    const v = $('c-text').value.trim();
+    const fn = composerSubmit; closeComposer();
+    if (fn) fn(v, composerKind);
+  };
+  $('c-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('c-ok').click(); } });
+
+  function newThoughtAt(x, y) {
+    openComposer({
+      title: 'Place a thought', hint: 'It will appear where you tapped. Move it later if it belongs somewhere else.',
+      kinds: true, onSubmit: (v, k) => { if (v) addNode(x, y, v, k); }
+    });
+  }
+
+  // ---------- intro ----------
+  function showIntro() { $('intro').classList.add('open'); setTimeout(() => $('i-text').focus(), 30); }
+  $('i-ok').onclick = () => {
+    const v = $('i-text').value.trim(); if (!v) return;
+    const t = now();
+    S.anchor = { id: 'anchor', text: v, x: 0, y: 0, created: t, visited: t };
+    save(); $('intro').classList.remove('open'); centre(); render();
+  };
+  $('i-text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('i-ok').click(); } });
+
+  // ---------- panel buttons ----------
+  $('p-close').onclick = () => select(null);
+  $('p-link').onclick = () => { linking = !linking; render(); };
+  $('p-remove').onclick = () => removeNode(selected);
+  $('p-edit').onclick = () => {
+    const n = byId(selected); if (!n) return;
+    const isAnchor = n.id === 'anchor';
+    openComposer({
+      title: isAnchor ? 'Edit the orienting phrase' : 'Edit thought', value: n.text, ok: 'Save',
+      kinds: !isAnchor, kind: n.kind,
+      onSubmit: (v, k) => { if (!v) return; n.text = v; if (!isAnchor) n.kind = k; touch(n); save(); render(); }
+    });
+  };
+
+  // ---------- toolbar ----------
+  function centre() { view = { x: innerWidth / 2, y: innerHeight / 2, k: view.k || 1 }; applyView(); }
+  $('btn-center').onclick = centre;
+  $('btn-add').onclick = () => {
+    const c = screenToWorld(innerWidth / 2, innerHeight * 0.35);
+    newThoughtAt(c.x + (Math.random() - .5) * 60, c.y + (Math.random() - .5) * 60);
+  };
+  $('btn-help').onclick = () => $('help').classList.add('open');
+  $('h-close').onclick = () => $('help').classList.remove('open');
+  $('btn-export').onclick = () => {
+    const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `void-${new Date(now()).toISOString().slice(0, 10)}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('btn-import').onclick = () => $('file').click();
+  $('file').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!valid(d)) throw new Error('not a void export');
+      if (!confirm('Replace the current void with this export?')) return;
+      S = d; if (!S.roomNames) S.roomNames = {};
+      selected = null; linking = false; save();
+      if (!S.anchor) showIntro(); else { $('intro').classList.remove('open'); centre(); }
+      render();
+    } catch (err) { alert('Could not read that file: ' + err.message); }
+  };
+
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if ($('composer').classList.contains('open')) closeComposer();
+    else if ($('help').classList.contains('open')) $('help').classList.remove('open');
+    else if (linking) { linking = false; render(); }
+    else if (selected) select(null);
+  });
+  addEventListener('resize', applyView);
+
+  // ---------- pointer: pan, drag, tap, double-tap, pinch ----------
+  const pointers = new Map();
+  let g = null, lastTap = { t: 0, x: 0, y: 0 };
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  vp.addEventListener('pointerdown', e => {
+    vp.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const m = mid(a, b);
+      g = { type: 'pinch', d: dist(a, b) || 1, k: view.k, w: screenToWorld(m.x, m.y) };
+      return;
+    }
+    if (pointers.size > 2) return;
+    const label = e.target.closest('.room-label');
+    const nodeEl = e.target.closest('.node');
+    const base = { sx: e.clientX, sy: e.clientY, moved: false };
+    if (label) g = { ...base, type: 'label', seed: label.dataset.seed };
+    else if (nodeEl) { const n = byId(nodeEl.dataset.id); g = { ...base, type: 'node', n, ox: n.x, oy: n.y }; }
+    else { g = { ...base, type: 'pan', vx: view.x, vy: view.y }; }
+  });
+
+  vp.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!g) return;
+    if (g.type === 'pinch' && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const m = mid(a, b);
+      view.k = Math.min(3, Math.max(0.2, g.k * dist(a, b) / g.d));
+      view.x = m.x - g.w.x * view.k; view.y = m.y - g.w.y * view.k;
+      applyView(); return;
+    }
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (!g.moved && Math.hypot(dx, dy) > 5) g.moved = true;
+    if (!g.moved) return;
+    if (g.type === 'pan') { vp.classList.add('panning'); view.x = g.vx + dx; view.y = g.vy + dy; applyView(); }
+    else if (g.type === 'node' && g.n.id !== 'anchor') {
+      g.n.x = Math.round(g.ox + dx / view.k); g.n.y = Math.round(g.oy + dy / view.k); renderPositions();
+    }
+  });
+
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    vp.classList.remove('panning');
+    if (!g) return;
+    if (g.type === 'pinch') { if (pointers.size === 0) g = null; else g = { type: 'none' }; return; }
+    if (g.type === 'none') { if (pointers.size === 0) g = null; return; }
+    const cur = g; g = null;
+    if (e.type === 'pointercancel') return;
+    if (cur.type === 'node') {
+      if (cur.moved) { touch(cur.n); save(); render(); return; }
+      if (linking && selected && cur.n.id !== 'anchor' && cur.n.id !== selected) {
+        toggleLink(selected, cur.n.id); linking = false; save(); render();
+      } else if (!linking) select(cur.n.id);
+      return;
+    }
+    if (cur.type === 'label' && !cur.moved) {
+      const r = rooms().find(x => x.seed === cur.seed); if (!r) return;
+      openComposer({
+        title: 'Name this room', hint: r.members.map(m => m.text).join(' · ').slice(0, 160), value: roomName(r), ok: 'Name it',
+        onSubmit: v => { for (const m of r.members) delete S.roomNames[m.id]; if (v) S.roomNames[r.seed] = v; r.members.forEach(touch); save(); render(); }
+      });
+      return;
+    }
+    if (cur.type === 'pan' && !cur.moved) {
+      const t = Date.now();
+      if (t - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+        lastTap.t = 0;
+        if (S.anchor) { const w = screenToWorld(e.clientX, e.clientY); newThoughtAt(w.x, w.y); }
+      } else {
+        lastTap = { t, x: e.clientX, y: e.clientY };
+        if (linking) { linking = false; render(); } else if (selected) select(null);
+      }
+    }
+  }
+  vp.addEventListener('pointerup', endPointer);
+  vp.addEventListener('pointercancel', endPointer);
+
+  vp.addEventListener('wheel', e => {
+    e.preventDefault();
+    const w = screenToWorld(e.clientX, e.clientY);
+    view.k = Math.min(3, Math.max(0.2, view.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
+    view.x = e.clientX - w.x * view.k; view.y = e.clientY - w.y * view.k;
+    applyView();
+  }, { passive: false });
+
+  // ---------- boot ----------
+  if (!S.anchor) showIntro();
+  render();
+})();
+</script>
+</body>
+</html>
